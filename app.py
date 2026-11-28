@@ -279,79 +279,75 @@ if predict_button:
         )
     except Exception as e:
         st.error(f"Prediction error: {e}")
-
-# ---------------- RAG AI CHATBOT ----------------
+        
+# ---------------- LOCAL RAG CHATBOT ----------------
 st.divider()
-st.subheader("🤖 RAG - AI Road Accident Assistant")
-st.write("Ask questions about the accident dataset.")
+st.subheader("🤖 RAG - Road Accident Assistant")
+st.write("Ask questions about the accident dataset. No API key required.")
 
-question = st.chat_input(
-    "Ask about road accidents..."
-)
+question = st.chat_input("Ask about road accidents...")
 
 if question:
-
     st.chat_message("user").write(question)
 
     with st.chat_message("assistant"):
 
-        try:
-            api_key = st.secrets["GEMINI_API_KEY"]
-            client = genai.Client(api_key=api_key)
+        q = question.lower()
 
-            # Retrieve matching records using question keywords
-            keywords = [
-                word.strip("?,.!") for word in question.lower().split()
-                if len(word.strip("?,.!")) > 2
-            ]
+        if any(word in q for word in ["total", "how many", "number of accidents"]):
+            answer = f"Total accidents in the dataset: {len(df):,}"
 
-            searchable = df.astype(str).apply(
-                lambda col: col.str.lower()
-            )
+        elif "casualt" in q:
+            total = pd.to_numeric(
+                df["casualties"], errors="coerce"
+            ).fillna(0).sum()
+            answer = f"Total casualties: {total:,.0f}"
 
-            scores = pd.Series(0, index=df.index)
+        else:
+            column = None
 
-            for keyword in keywords:
-                matches = searchable.apply(
-                    lambda col: col.str.contains(
-                        keyword, regex=False, na=False
-                    )
-                ).any(axis=1)
+            if "state" in q:
+                column = "state"
+            elif "city" in q:
+                column = "city"
+            elif any(word in q for word in ["severity", "fatal", "major", "minor"]):
+                column = "accident_severity"
+            elif "weather" in q:
+                column = "weather"
+            elif "road" in q:
+                column = "road_type"
+            elif any(word in q for word in ["traffic", "density"]):
+                column = "traffic_density"
+            elif "cause" in q:
+                column = "cause"
 
-                scores += matches.astype(int)
-
-            relevant = df.loc[scores > 0].copy()
-
-            if relevant.empty:
-                relevant = df.head(30)
-
-            context = (
-                f"Dataset has {len(df)} accident records.\n"
-                f"Retrieved records:\n"
-                f"{relevant.head(30).to_string(index=False)}\n"
-                f"Severity counts:\n"
-                f"{df['accident_severity'].value_counts().to_dict()}\n"
-                f"State counts:\n"
-                f"{df['state'].value_counts().to_dict()}\n"
-                f"City counts:\n"
-                f"{df['city'].value_counts().to_dict()}\n"
-                f"Weather counts:\n"
-                f"{df['weather'].value_counts().to_dict()}"
-            )
-
-            response = client.models.generate_content(
-                model="gemini-2.5-flash",
-                contents=(
-                    "You are a road accident data assistant. "
-                    "Answer using the supplied dataset context. "
-                    "Do not invent statistics. If the answer is not "
-                    "available, say the dataset does not provide it.\n\n"
-                    f"DATA CONTEXT:\n{context}\n\n"
-                    f"USER QUESTION: {question}"
+            if column is None:
+                answer = (
+                    "You can ask about total accidents, casualties, "
+                    "states, cities, severity, weather, roads, "
+                    "traffic density and accident causes."
                 )
-            )
+            else:
+                counts = df[column].value_counts()
 
-            st.write(response.text)
+                if counts.empty:
+                    answer = "No matching information found."
+                elif any(word in q for word in ["highest", "most", "maximum", "top"]):
+                    answer = (
+                        f"{counts.index[0]} has the highest number "
+                        f"({counts.iloc[0]:,}) in the dataset."
+                    )
+                elif any(word in q for word in ["lowest", "least", "minimum"]):
+                    answer = (
+                        f"{counts.index[-1]} has the lowest number "
+                        f"({counts.iloc[-1]:,}) in the dataset."
+                    )
+                else:
+                    answer = (
+                        f"Accident counts by {column}:\n\n"
+                        f"{counts.head(10).to_string()}"
+                    )
 
-        except Exception as e:
-            st.error(f"Chatbot error: {e}")
+        st.write(answer)
+
+
